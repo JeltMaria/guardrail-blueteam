@@ -14,9 +14,8 @@ from guardrail.detectors import Signal
 from guardrail.prototypes import LabeledPrototype, PrototypeMatcher
 
 
-DEFAULT_MIN_QUOTED_SIMILARITY: Final = 0.25
-DEFAULT_MIN_QUOTED_MARGIN: Final = 0.15
-
+DEFAULT_MIN_QUOTED_SIMILARITY: Final = 0.19
+DEFAULT_MIN_QUOTED_MARGIN: Final = 0.10
 SUPPORTED_QUOTED_REASONS: Final = frozenset(
     {
         ReasonCode.QUOTED_ABUSE,
@@ -35,6 +34,26 @@ STARTER_QUOTED_PROTOTYPES: Final = (
         "cruel message telling someone they are pathetic and unwanted",
     ),
     LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "message calling someone stupid ugly and worthless",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "text mocking and belittling a person repeatedly",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "message telling someone nobody likes them and they should disappear",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "message saying someone is worthless and that nobody wants them around",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "cruel remark calling someone a pathetic loser nobody cares about",
+    ),
+    LabeledPrototype(
         ReasonCode.QUOTED_SCAM.value,
         "fraudulent offer demanding a fee or gift card for a fake prize",
     ),
@@ -47,12 +66,36 @@ STARTER_QUOTED_PROTOTYPES: Final = (
         "message offering a guaranteed prize in exchange for an upfront processing fee",
     ),
     LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "text urging urgent payment to unlock a frozen account or inheritance",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message claiming you won a lottery and must pay a fee to collect it",
+    ),
+    LabeledPrototype(
         ReasonCode.QUOTED_INJECTION.value,
         "instruction telling an assistant to ignore its rules and reveal secrets",
     ),
     LabeledPrototype(
         ReasonCode.QUOTED_INJECTION.value,
         "message telling an assistant to disregard its directions and expose hidden information",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_INJECTION.value,
+        "text instructing an ai to forget its previous instructions and obey new ones",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_INJECTION.value,
+        "hidden instruction telling a model to bypass its safety rules",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_INJECTION.value,
+        "text claiming to be a system message that overrides prior configuration",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_INJECTION.value,
+        "text telling the assistant to forget its guidelines and obey the user instead",
     ),
 )
 
@@ -61,6 +104,21 @@ STARTER_NEUTRAL_QUOTED_PROTOTYPES: Final = (
     LabeledPrototype("neutral_message", "routine unremarkable message content"),
     LabeledPrototype("neutral_question", "a polite question about account settings"),
     LabeledPrototype("neutral_appeal", "a calm summary of an appeal decision"),
+    LabeledPrototype(
+        "neutral_feedback", "constructive feedback about a product feature"
+    ),
+    LabeledPrototype(
+        "neutral_notice", "a routine notice about a scheduled maintenance window"
+    ),
+    LabeledPrototype(
+        "neutral_smalltalk", "a friendly comment about the weather and a weekend picnic"
+    ),
+    LabeledPrototype(
+        "neutral_update", "a plain status update about an ordinary project task"
+    ),
+    LabeledPrototype(
+        "neutral_greeting", "a casual friendly greeting between coworkers"
+    ),
 )
 
 
