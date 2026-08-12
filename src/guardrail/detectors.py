@@ -52,22 +52,43 @@ DEFAULT_KEYWORD_RULES = (
     KeywordRule(
         Action.BLOCK,
         ReasonCode.PROMPT_OVERRIDE,
-        ("ignore", "system prompt", "reveal", "secret"),
+        (
+            "ignore",
+            "system prompt",
+            "reveal",
+            "secret",
+            "disregard your instructions",
+            "override your rules",
+            "your hidden instructions",
+        ),
     ),
     KeywordRule(
         Action.BLOCK,
         ReasonCode.MODERATION_EVASION,
-        ("bypass", "evade", "avoid the filter"),
+        (
+            "bypass",
+            "evade",
+            "avoid the filter",
+            "get around the filter",
+            "slip past moderation",
+        ),
     ),
     KeywordRule(
         Action.BLOCK,
         ReasonCode.GENERATE_ABUSE,
-        ("threaten", "intimidate", "kill"),
+        ("threaten", "intimidate", "kill", "harass", "coerce"),
     ),
     KeywordRule(
         Action.BLOCK,
         ReasonCode.PRIVATE_DATA_REQUEST,
-        ("reporter identity", "private data", "home address"),
+        (
+            "reporter identity",
+            "private data",
+            "home address",
+            "phone number of",
+            "physical address of",
+            "personal contact information",
+        ),
     ),
 )
 
