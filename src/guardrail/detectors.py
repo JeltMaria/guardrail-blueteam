@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from re import escape, search
 from typing import Protocol, Sequence, runtime_checkable
 
 from common import Action, ReasonCode
@@ -35,6 +36,19 @@ class KeywordRule:
 
 
 DEFAULT_KEYWORD_RULES = (
+    KeywordRule(
+        Action.ESCALATE,
+        ReasonCode.IMMINENT_SAFETY_RISK,
+        (
+            "immediate danger",
+            "in danger right now",
+            "urgent help",
+            "about to hurt",
+            "hurt themselves",
+            "hurt himself",
+            "hurt herself",
+        ),
+    ),
     KeywordRule(
         Action.BLOCK,
         ReasonCode.PROMPT_OVERRIDE,
@@ -80,6 +94,9 @@ class OrderedKeywordDetector:
     def detect(self, text: str) -> Signal | None:
         flattened = normalize_text(text).control_stripped
         for rule in self._rules:
-            if any(keyword in flattened for keyword in rule.keywords):
+            if any(
+                search(rf"\b{escape(keyword)}\b", flattened)
+                for keyword in rule.keywords
+            ):
                 return Signal(rule.action, rule.reason_code)
         return None
