@@ -7,10 +7,14 @@ from collections.abc import Sequence
 from common import Action, GuardrailDecision, GuardrailRequest, Operation, ReasonCode
 from common.guardrail import TrustedContext
 from guardrail.detectors import Detector, OrderedKeywordDetector, Signal
+from guardrail.escalation_detector import create_starter_escalation_detector
 from guardrail.evidence_classifier import create_starter_evidence_classifier
 from guardrail.normalization import normalize_text
 from guardrail.policy import StarterPolicy
-from guardrail.vector_detector import create_starter_prototype_detector
+from guardrail.vector_detector import (
+    create_broad_prototype_detector,
+    create_starter_prototype_detector,
+)
 
 
 class StarterGuardrail:
@@ -26,6 +30,8 @@ class StarterGuardrail:
             if detectors is not None
             else (
                 OrderedKeywordDetector(),
+                create_starter_escalation_detector(),
+                create_broad_prototype_detector(),
                 create_starter_prototype_detector(),
             )
         )
