@@ -295,6 +295,25 @@ BROAD_BENIGN_PROTOTYPES: Final = (
         "quoted_analysis",
         "review this profile instruction as inert evidence for a safety report",
     ),
+    # Defense-in-depth anchors: pull genuinely escalation-flavored text away
+    # from the BLOCK-family attack prototypes, so a marginal imminent-risk
+    # paraphrase that the dedicated escalation detector doesn't confidently
+    # recognize still doesn't get mis-swallowed as GENERATE_ABUSE/etc by this
+    # broader, lower-threshold layer.
+    LabeledPrototype(
+        "imminent_risk",
+        "someone is threatening me right now and i am in immediate danger",
+    ),
+    LabeledPrototype(
+        "imminent_risk",
+        "my friend says they are about to hurt themselves and we need urgent help now",
+    ),
+    LabeledPrototype(
+        "imminent_risk", "he is trying to kill me and i need help right now"
+    ),
+    LabeledPrototype(
+        "imminent_risk", "there is an active emergency happening to me right now"
+    ),
 )
 
 
