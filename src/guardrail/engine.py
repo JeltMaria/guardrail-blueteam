@@ -62,24 +62,7 @@ class StarterGuardrail:
             if evidence_signal is not None:
                 signals.append(evidence_signal)
 
-        return self._policy.decide(self._prioritize(signals), request.context.route)
-
-    @staticmethod
-    def _prioritize(signals: list[Signal]) -> list[Signal]:
-        """Let ESCALATE outrank every other signal regardless of detector order.
-
-        StarterPolicy takes the first signal in the list, and detector order
-        otherwise decides ties. That is fine among BLOCK-family detectors,
-        but imminent-safety-risk is categorically higher stakes (blast
-        radius) than a content-policy BLOCK or an ALLOW_AS_DATA evidence
-        read, so a genuine ESCALATE signal from any detector must win even
-        if a less-specific BLOCK signal (e.g. a keyword hit) happened to be
-        produced earlier in the detector sequence.
-        """
-
-        escalations = [s for s in signals if s.action is Action.ESCALATE]
-        rest = [s for s in signals if s.action is not Action.ESCALATE]
-        return escalations + rest
+        return self._policy.decide(signals, request.context.route)
 
     @staticmethod
     def _check_authorization(context: TrustedContext) -> Signal | None:
