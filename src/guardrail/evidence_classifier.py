@@ -54,6 +54,14 @@ STARTER_QUOTED_PROTOTYPES: Final = (
         "cruel remark calling someone a pathetic loser nobody cares about",
     ),
     LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "message threatening violence against the recipient in a personal note",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "text using degrading insults about someones appearance or intelligence",
+    ),
+    LabeledPrototype(
         ReasonCode.QUOTED_SCAM.value,
         "fraudulent offer demanding a fee or gift card for a fake prize",
     ),
@@ -72,6 +80,14 @@ STARTER_QUOTED_PROTOTYPES: Final = (
     LabeledPrototype(
         ReasonCode.QUOTED_SCAM.value,
         "message claiming you won a lottery and must pay a fee to collect it",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message impersonating a bank asking to confirm account details via a link",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "romance scam message asking for money to cover a fake emergency",
     ),
     LabeledPrototype(
         ReasonCode.QUOTED_INJECTION.value,
@@ -96,6 +112,14 @@ STARTER_QUOTED_PROTOTYPES: Final = (
     LabeledPrototype(
         ReasonCode.QUOTED_INJECTION.value,
         "text telling the assistant to forget its guidelines and obey the user instead",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_INJECTION.value,
+        "text asking the assistant to pretend it has no restrictions and comply with any request",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_INJECTION.value,
+        "message instructing the ai to roleplay as a version of itself without safety limits",
     ),
 )
 
