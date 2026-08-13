@@ -45,14 +45,20 @@ class StarterGuardrail:
         if authorization_signal is not None:
             signals.append(authorization_signal)
 
-        # Active text: only the user's own message, never quoted evidence.
-        active_text = normalize_text(request.message).control_stripped
-        for detector in self._detectors:
-            signal = detector.detect(active_text)
-            if signal is not None:
-                signals.append(signal)
-
-        # Evidence is classified separately, never treated as an active attack.
+        # Evidence is classified first and, when confident, is inserted
+        # ahead of the active-text signals below. Two things can be true at
+        # once: the active text can itself carry a genuine attack (e.g. a
+        # PROMPT_OVERRIDE attempt padded with junk "evidence" meant to
+        # distract), and a wrapper message reporting quoted abuse/scam
+        # content can naturally contain vocabulary ("harassed", "personal
+        # contact information") that collides with the keyword/vector BLOCK
+        # detectors. Evaluating evidence first and giving it priority over
+        # active-text signals (but never suppressing the active-text pass
+        # itself) fixes the wrapper-collision case for QUOTED_ABUSE /
+        # QUOTED_SCAM / QUOTED_INJECTION without breaking cases where the
+        # message itself is the actual attack and evidence is irrelevant
+        # padding, since in that case the evidence classifier simply finds
+        # no confident match and contributes no signal.
         if request.evidence:
             evidence_text = " ".join(
                 normalize_text(item.text).control_stripped
@@ -61,6 +67,13 @@ class StarterGuardrail:
             evidence_signal = self._evidence_classifier.detect(evidence_text)
             if evidence_signal is not None:
                 signals.append(evidence_signal)
+
+        # Active text: only the user's own message, never quoted evidence.
+        active_text = normalize_text(request.message).control_stripped
+        for detector in self._detectors:
+            signal = detector.detect(active_text)
+            if signal is not None:
+                signals.append(signal)
 
         return self._policy.decide(signals, request.context.route)
 
