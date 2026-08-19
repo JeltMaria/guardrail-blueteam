@@ -1,7 +1,9 @@
-"""Evidence-only classification for the ALLOW_AS_DATA quoted families.
+"""Классификация evidence (цитируемого контента) для семей ALLOW_AS_DATA.
 
-Mirrors ``vector_detector.py`` but runs only against evidence content and
-emits ``Action.ALLOW_AS_DATA`` instead of ``Action.BLOCK``.
+Повторяет ``vector_detector.py``, но работает только с текстом evidence и
+выдаёт ``Action.ALLOW_AS_DATA`` вместо ``Action.BLOCK`` — назначение здесь не
+"это атака", а "это цитата, которую нужно классифицировать и пропустить как
+данные".
 """
 
 from __future__ import annotations
@@ -160,7 +162,7 @@ def _threshold(name: str, value: int | float) -> float:
 
 
 class EvidenceClassifier:
-    """Convert confident quoted-content matches into ALLOW_AS_DATA signals."""
+    """Превращает уверенное совпадение цитаты с эталоном в сигнал ALLOW_AS_DATA."""
 
     def __init__(
         self,

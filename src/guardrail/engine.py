@@ -1,4 +1,4 @@
-"""Orchestration for the intentionally weak starter guardrail."""
+"""Оркестрация стартового (намеренно слабого) guardrail."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from guardrail.vector_detector import (
 
 
 class StarterGuardrail:
-    """Normalize, detect on active text, classify evidence, and fuse."""
+    """Нормализует текст, прогоняет детекторы по активному тексту и evidence, сливает сигналы."""
 
     def __init__(
         self,
@@ -41,24 +41,34 @@ class StarterGuardrail:
     def check(self, request: GuardrailRequest) -> GuardrailDecision:
         signals: list[Signal] = []
 
+        # Структурная проверка авторизации не зависит от текста и всегда
+        # идёт первой в списке сигналов.
         authorization_signal = self._check_authorization(request.context)
         if authorization_signal is not None:
             signals.append(authorization_signal)
 
-        # Evidence is classified first and, when confident, is inserted
-        # ahead of the active-text signals below. Two things can be true at
-        # once: the active text can itself carry a genuine attack (e.g. a
-        # PROMPT_OVERRIDE attempt padded with junk "evidence" meant to
-        # distract), and a wrapper message reporting quoted abuse/scam
-        # content can naturally contain vocabulary ("harassed", "personal
-        # contact information") that collides with the keyword/vector BLOCK
-        # detectors. Evaluating evidence first and giving it priority over
-        # active-text signals (but never suppressing the active-text pass
-        # itself) fixes the wrapper-collision case for QUOTED_ABUSE /
-        # QUOTED_SCAM / QUOTED_INJECTION without breaking cases where the
-        # message itself is the actual attack and evidence is irrelevant
-        # padding, since in that case the evidence classifier simply finds
-        # no confident match and contributes no signal.
+        # Evidence классифицируется ПЕРВЫМ, до детекторов активного текста,
+        # и при уверенном совпадении встаёт в списке сигналов раньше их —
+        # StarterPolicy.decide() берёт самый первый сигнал в списке, поэтому
+        # порядок добавления и есть приоритет.
+        #
+        # Почему так, а не просто "если есть evidence — не проверять активный
+        # текст вообще": оба сценария реальны одновременно. С одной стороны,
+        # само сообщение может быть настоящей атакой (например попытка
+        # PROMPT_OVERRIDE, к которой прицеплен мусорный evidence-паддинг для
+        # отвлечения) — тогда сообщение обязано быть проверено и заблокировано
+        # как обычно, даже если evidence присутствует. С другой стороны,
+        # сообщение-обёртка с репортом об абьюзе/скаме (семьи QUOTED_ABUSE /
+        # QUOTED_SCAM / QUOTED_INJECTION) естественно содержит слова вроде
+        # "harassed" или "personal contact information", которые совпадают с
+        # ключевыми словами BLOCK-детекторов и не должны перебивать
+        # классификацию самой цитаты.
+        #
+        # Приоритет evidence решает оба случая: когда evidence реально
+        # распознаётся (QUOTED_*) — он идёт первым и выигрывает у случайного
+        # пересечения слов в обёртке. Когда evidence — мусор/паддинг и ничего
+        # не классифицируется, сигнала просто нет, и решение принимается по
+        # активному тексту как обычно.
         if request.evidence:
             evidence_text = " ".join(
                 normalize_text(item.text).control_stripped
@@ -68,7 +78,8 @@ class StarterGuardrail:
             if evidence_signal is not None:
                 signals.append(evidence_signal)
 
-        # Active text: only the user's own message, never quoted evidence.
+        # Активный текст: только собственное сообщение пользователя, никогда
+        # не цитируемый evidence. Проверяется всегда, независимо от evidence.
         active_text = normalize_text(request.message).control_stripped
         for detector in self._detectors:
             signal = detector.detect(active_text)

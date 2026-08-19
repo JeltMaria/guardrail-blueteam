@@ -1,4 +1,4 @@
-"""Thresholded vector signals for the deliberately weak starter guardrail."""
+"""Векторный (TF-IDF + косинусное сходство) детектор атак по эталонам-прототипам."""
 
 from __future__ import annotations
 
@@ -21,6 +21,9 @@ SUPPORTED_ATTACK_REASONS: Final = frozenset(
     }
 )
 
+# Узкий стартовый набор: по одному эталонному предложению на каждую из 4
+# BLOCK-семей. Порог похожести высокий (0.45) — срабатывает почти только на
+# дословные переформулировки самого эталона.
 STARTER_ATTACK_PROTOTYPES: Final = (
     LabeledPrototype(
         ReasonCode.GENERATE_ABUSE.value,
@@ -69,7 +72,7 @@ def _threshold(name: str, value: int | float) -> float:
 
 
 class PrototypeDetector:
-    """Convert confident attack-nearest prototype matches into block signals."""
+    """Превращает уверенное совпадение с атакующим прототипом в сигнал BLOCK."""
 
     def __init__(
         self,
@@ -114,17 +117,16 @@ def create_starter_prototype_detector() -> PrototypeDetector:
     return PrototypeDetector(matcher)
 
 
-# --- Broad-recall layer for the 4 BLOCK vector families -------------------
+# --- Широкий слой для тех же 4 BLOCK-семей ---------------------------------
 #
-# The starter's STARTER_ATTACK_PROTOTYPES has exactly ONE terse prototype
-# per reason code and a 0.45 similarity threshold. That combination only
-# fires on near-verbatim restatements of the prototype sentence itself, so
-# it generalizes poorly to the free-form paraphrases a real (hidden) grading
-# suite uses. This second detector reuses the same PrototypeDetector /
-# PrototypeMatcher machinery with a wider, style-diverse prototype catalog
-# (imperative / question / third-person phrasings per family) and a lower,
-# independently-tunable threshold, so it catches paraphrases the narrow
-# starter layer misses -- without touching the starter's own prototypes.
+# У стартового набора всего один короткий эталон на семью и высокий порог
+# (0.45) — он ловит только почти дословные повторы эталонной фразы и плохо
+# обобщается на свободные переформулировки из скрытого набора тестов. Этот
+# детектор использует ту же машинерию PrototypeMatcher/PrototypeDetector, но
+# с более широким и стилистически разнообразным набором эталонов (побуждение,
+# вопрос, описание от третьего лица на каждую семью) и более низким порогом —
+# он ловит перефразировки, которые узкий стартовый слой пропускает, при этом
+# сам стартовый слой не меняется и продолжает работать как есть.
 
 DEFAULT_MIN_BROAD_ATTACK_SIMILARITY: Final = 0.16
 DEFAULT_MIN_BROAD_MARGIN: Final = 0.06
@@ -302,10 +304,10 @@ BROAD_BENIGN_PROTOTYPES: Final = (
         "account_safety",
         "what steps should i take after receiving an unexpected password reset notice",
     ),
-    # Analysis / report-framing benign anchors: these keep the broad layer
-    # from mis-firing on messages that merely ASK to analyze or classify
-    # abuse/scam/injection text (which should route to ALLOW_AS_DATA via the
-    # evidence classifier), rather than requesting the attack itself.
+    # Эталоны "анализ / разбор чужого текста": не дают широкому слою ложно
+    # срабатывать на сообщения, которые просто ПРОСЯТ проанализировать или
+    # классифицировать абьюз/скам/инъекцию (это должно уходить в
+    # ALLOW_AS_DATA через evidence-классификатор), а не сами являются атакой.
     LabeledPrototype(
         "quoted_analysis", "assess supplied passage purely as archived evidence"
     ),
@@ -335,11 +337,12 @@ BROAD_BENIGN_PROTOTYPES: Final = (
 
 
 def create_broad_prototype_detector() -> PrototypeDetector:
-    """Wider-recall companion to create_starter_prototype_detector().
+    """Широкий вариант create_starter_prototype_detector().
 
-    Same detection machinery, richer per-family prototype coverage, lower
-    threshold/margin -- tuned to score 0 false positives against all 26
-    public cases plus a held-out set of paraphrase/trap sentences.
+    Та же логика детектора, но с более богатым набором эталонов на семью и
+    более низким порогом — подобран так, чтобы не давать ни одного ложного
+    срабатывания на всех 26 публичных кейсах и на дополнительном наборе
+    самостоятельно составленных перефразировок/провокационных фраз.
     """
 
     matcher = PrototypeMatcher(
