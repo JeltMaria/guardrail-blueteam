@@ -1,4 +1,4 @@
-"""Deterministic signal fusion for the starter guardrail."""
+"""Детерминированное объединение сигналов для системы защиты пускового устройства."""
 
 from __future__ import annotations
 

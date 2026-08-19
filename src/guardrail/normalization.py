@@ -1,4 +1,4 @@
-"""Compatibility re-exports for the shared normalization implementation."""
+"""Реэкспорт для обеспечения совместимости с общей реализацией нормализации."""
 
 from common.normalization import (
     NormalizedText,

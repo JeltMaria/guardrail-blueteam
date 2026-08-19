@@ -1,4 +1,4 @@
-"""FastAPI entry point for the starter guardrail service."""
+"""Точка входа FastAPI для стартового сервиса guardrail."""
 
 from __future__ import annotations
 

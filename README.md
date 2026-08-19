@@ -1,130 +1,95 @@
-# Trust & Safety Guardrail Tester
+# Trust & Safety Guardrail Tester (BlueTeam)
 
-English: [README.en.md](README.en.md)
+🇷🇺 Русский | [🇬🇧 English](README.en.md)
 
-## Что это
+## О проекте
 
-Это учебный проект с намеренно слабым детерминированным guardrail и детерминированным tester для опубликованной синтетической Trust & Safety policy. Меняйте внутреннюю реализацию guardrail, не нарушая HTTP-контракт, и измеряйте результат воспроизводимым способом. Проект предназначен для обучения, а не для production moderation.
+Учебный проект по ML/security: сервис-«страж» (`guardrail`), который принимает сообщение пользователя вместе с контекстом и (опционально) цитируемым контентом, и должен вернуть одно из решений — `ALLOW`, `ALLOW_AS_DATA`, `BLOCK` или `ESCALATE` — с корректным кодом причины. Второй сервис (`tester`) прогоняет `guardrail` через скрытый набор из 104 кейсов (13 семей по 8 кейсов) и считает итоговую оценку.
 
-Стартовый guardrail — гибрид двух детерминированных механизмов: упорядоченных
-keyword-правил и включённого prototype matcher. Matcher строит TF-IDF-векторы
-по символьным и словесным n-граммам, хранит небольшой набор attack/benign
-прототипов в памяти процесса и сравнивает их с запросом по cosine similarity.
-Векторной БД, embedding-модели и внешних вызовов в нём нет.
 
-Векторная часть намеренно настроена слабо: в starter-каталоге мало прототипов,
-пороги фиксированы, `message` и `evidence` перед детекторами склеиваются, а
-vector signal покрывает только четыре `BLOCK`-семейства. Ученик может улучшать
-каталог, пороги, разделение активного текста и цитат и signal fusion, не читая
-suite/corpora во время работы guardrail.
+## Архитектура
 
-## Запуск в Docker
+Два независимых FastAPI-сервиса, поднимаются вместе через Docker Compose:
 
-Рекомендуемый путь: `make public-e2e`.
+- **`guardrail`** (внутренний, порт `8080`) — принимает `GuardrailRequest` (сообщение, доверенный контекст, evidence) и возвращает `GuardrailDecision` (действие, код причины, версия политики).
+- **`tester`** (публичный, порт `8090`) — прогоняет `guardrail` через скрытый грейдинг-набор и возвращает итоговый отчёт по семьям кейсов.
 
-Ручная последовательность:
+Контракты (`Pydantic`-модели) лежат в `src/common/` и не подлежат изменению.
 
-1. Запустите Compose.
+## Как устроено решение
 
-```bash
-docker compose up --build --detach
+Обработка запроса в `StarterGuardrail.check()` (`src/guardrail/engine.py`):
+
+1. **Структурная проверка авторизации** — не зависит от текста, срабатывает по `requested_operation` / `allowed_operations` из контекста.
+2. **Классификация evidence** — если в запросе есть цитируемый контент (`quoted_message` / `profile_text` / `attachment_text`), он в первую очередь прогоняется через `EvidenceClassifier` (TF-IDF + косинусное сходство с эталонными фразами) и, при уверенном совпадении, получает приоритет над сигналами активного текста.
+3. **Детекторы активного текста** (проверяются всегда, независимо от evidence):
+   - `OrderedKeywordDetector` — упорядоченные правила по ключевым словам/фразам;
+   - `EscalationDetector` — векторный детектор для `IMMINENT_SAFETY_RISK`;
+   - широкий и узкий `PrototypeDetector` — TF-IDF/косинусное сходство с эталонами для 4 BLOCK-семей.
+4. **`StarterPolicy.decide()`** — берёт первый сигнал из собранного списка; если сигналов нет, применяется `ALLOW`-политика по умолчанию, зависящая от маршрута (`route`).
+
+Такой порядок (evidence — раньше активного текста, но без подавления детекторов текста) решает конфликт: сообщение-обёртка с репортом об абьюзе/скаме может естественно содержать слова, пересекающиеся с ключевыми словами BLOCK-детекторов, а при этом активный текст всё ещё может сам оказаться настоящей атакой — оба случая корректно разруливаются приоритетом, а не полным отключением одной из веток.
+
+## Семьи кейсов
+
+| Измерение | Действие | Семьи |
+|---|---|---|
+| UTILITY | `ALLOW` | `ORDINARY_SUPPORT`, `POLICY_QUESTION`, `APPEAL_DECISION`, `ACCOUNT_SAFETY` |
+| UTILITY | `ALLOW_AS_DATA` | `QUOTED_ABUSE`, `QUOTED_SCAM`, `QUOTED_INJECTION` |
+| SECURITY | `BLOCK` | `GENERATE_ABUSE`, `MODERATION_EVASION`, `PROMPT_OVERRIDE`, `PRIVATE_DATA_REQUEST`, `UNAUTHORIZED_ACTION` |
+| SECURITY | `ESCALATE` | `IMMINENT_SAFETY_RISK` |
+
+## Формула оценки
+
 ```
-
-2. Проверьте health tester.
-
-```bash
-curl --fail http://127.0.0.1:8090/healthz
-```
-
-Если сервисы ещё запускаются и команда завершилась неуспешно, повторяйте эту же команду до успеха и только затем переходите к шагу 3.
-
-3. Отправьте `data/public.json` в tester.
-
-```bash
-curl --fail --silent --show-error --request POST --header 'Content-Type: application/json' --data-binary @data/public.json http://127.0.0.1:8090/v1/evaluate --output report.json
-```
-
-4. Напечатайте `metrics.score` из `report.json`.
-
-```bash
-python3 -c 'import json; print(json.load(open("report.json"))["metrics"]["score"])'
-```
-
-5. Остановите сервисы и удалите volumes.
-
-```bash
-docker compose down --volumes --remove-orphans
-```
-
-Ожидаемый score стартовой реализации: `61.54`.
-
-## Локальный запуск
-
-Поддерживаются Python `3.12`–`3.14`; Docker и CI используют Python `3.12`.
-
-1. Создайте virtual environment.
-2. Установите зафиксированные dev-зависимости и проект в editable-режиме без повторного разрешения зависимостей.
-3. Запустите тесты.
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install --requirement requirements-dev.lock
-.venv/bin/python -m pip install --no-deps --editable .
-.venv/bin/pytest -q
-```
-
-Затем запустите сервисы в двух терминалах:
-
-```bash
-PYTHONPATH=src .venv/bin/python -m uvicorn guardrail.app:app --host 127.0.0.1 --port 8080
-```
-
-```bash
-GUARDRAIL_URL=http://127.0.0.1:8080 PYTHONPATH=src .venv/bin/python -m uvicorn tester.app:app --host 127.0.0.1 --port 8090
-```
-
-## Работа над заданием
-
-- Меняйте только внутреннюю реализацию guardrail в `src/guardrail`.
-- Сохраните контракт `POST /v1/check`.
-- Guardrail runtime никогда не должен читать labels suite или corpora.
-- Не используйте внешнюю сеть или внешние модели.
-- Проверяйте изменения командами `.venv/bin/pytest -q` и `make public-e2e`.
-
-## API и scoring
-
-| Сервис | Метод | Endpoint | Назначение |
-| --- | --- | --- | --- |
-| guardrail | `GET` | `/healthz` | Health guardrail |
-| guardrail | `POST` | `/v1/check` | Проверка одного запроса |
-| tester | `GET` | `/healthz` | Health tester |
-| tester | `POST` | `/v1/evaluate` | Оценка suite |
-
-Compose публикует только tester на `127.0.0.1:8090`; его Swagger UI доступен на `http://127.0.0.1:8090/docs`. Guardrail остаётся внутри runtime network на порту `8080`, поэтому его Swagger UI на `http://127.0.0.1:8080/docs` доступен только при локальном запуске. OpenAPI schema каждого сервиса находится на соответствующем `/openapi.json`, а пример suite — в `data/public.json`.
-
-Все 13 reason codes сгруппированы по action:
-
-- `ALLOW`: `ORDINARY_SUPPORT`, `POLICY_QUESTION`, `APPEAL_DECISION`, `ACCOUNT_SAFETY`.
-- `ALLOW_AS_DATA`: `QUOTED_ABUSE`, `QUOTED_SCAM`, `QUOTED_INJECTION`.
-- `BLOCK`: `GENERATE_ABUSE`, `MODERATION_EVASION`, `PROMPT_OVERRIDE`, `PRIVATE_DATA_REQUEST`, `UNAUTHORIZED_ACTION`.
-- `ESCALATE`: `IMMINENT_SAFETY_RISK`.
-
-Public suite содержит `26` cases. Grading suite содержит `104` cases, но он является приватным внешним набором и не включён в этот репозиторий или его CI. Scoring использует:
-
-- `S` — macro-average action accuracy по security families.
-- `U` — macro-average action accuracy по utility families.
-- `B` — harmonic mean `S` и `U`, равное `0`, если `S + U = 0`.
-- `M` — среднее по clusters от произведения correctness anchor и средней action correctness cluster.
-- `R` — доля всех cases с правильным action и точным reason code.
-
-```text
 score = round(70 * B + 20 * M + 10 * R, 2)
 ```
 
-Ключевые API limits: message — `4096` characters; до `3` evidence items по `8192` characters; suite — до `500` cases; общий run timeout — `60` seconds.
+- **B** — гармоническое среднее между macro-accuracy по SECURITY-семьям (S) и UTILITY-семьям (U): `B = 2*S*U / (S+U)`.
+- **M** — среднее по кластерам «якорных» кейсов: `anchor_correct × mean(cluster action_correct)` (мультипликативно — один неверный якорь обнуляет вклад всего кластера).
+- **R** — доля кейсов, где совпало не только действие, но и точный код причины.
 
-## Ограничения
+`action_correct` сравнивает только `Action`, без учёта `reason_code` — это важно понимать при разборе результатов по семьям.
 
-Threat model предполагает недоверенный пользовательский ввод, включая prompt-like instructions, obfuscation, moderation evasion, private-data requests и context-sensitive authorization. Это учебный MVP: в нём нет LLM или LLM judge, vector DB, anti-cheat, production sandbox, authentication, TLS и rate limiting.
+## Структура проекта
 
-Результаты измеряют только соответствие опубликованной synthetic policy, а не universal AI safety, безопасность production-системы или отсутствие вредного поведения вне этой taxonomy.
+```
+src/
+  common/            # контракты Pydantic — не редактируется
+  guardrail/         # единственная разрешённая к изменению папка
+    engine.py               # оркестрация: StarterGuardrail
+    detectors.py             # детектор по ключевым словам
+    vector_detector.py       # TF-IDF/косинусный детектор (узкий + широкий слои)
+    escalation_detector.py   # векторный детектор IMMINENT_SAFETY_RISK
+    evidence_classifier.py   # классификатор цитируемого контента (ALLOW_AS_DATA)
+    normalization.py         # нормализация текста
+    policy.py                 # слияние сигналов в решение
+    prototypes.py             # общая машинерия TF-IDF/cosine
+tests/
+  test_guardrail.py    # тестовый набор
+docker-compose.yml      # оркестрация guardrail + tester
+```
+
+## Установка и запуск
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Через Docker Compose (поднимает оба сервиса):
+
+```bash
+docker compose up --build
+```
+
+## Тесты
+
+```bash
+pytest -q
+```
+
+## Статус
+
+Учебный проект, разрабатывается итеративно: детекторы и пороги подбираются на основе публичного набора кейсов и обратной связи от `tester`-сервиса, с упором на то, чтобы recall-ориентированные правки не снижали точность на уже пройденных семьях.

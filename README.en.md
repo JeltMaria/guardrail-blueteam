@@ -1,130 +1,96 @@
-# Trust & Safety Guardrail Tester
+# Trust & Safety Guardrail Tester (BlueTeam)
 
-Русский: [README.md](README.md)
+[🇷🇺 Русский](README.md) | 🇬🇧 English
 
-## What this is
+## About
 
-This teaching project contains an intentionally weak deterministic guardrail and a deterministic tester for a published synthetic Trust & Safety policy. Change the guardrail internals without breaking its HTTP contract, then measure the result reproducibly. It is designed for teaching, not production moderation.
+An educational ML/security project: a "guardrail" service that receives a user message together with a trusted context and (optionally) quoted content, and must return one of `ALLOW`, `ALLOW_AS_DATA`, `BLOCK`, or `ESCALATE` with the correct reason code. A second service (`tester`) runs the `guardrail` against a hidden suite of 104 cases (13 families x 8 cases each) and computes the final score.
 
-The starter guardrail is a hybrid of two deterministic mechanisms: ordered
-keyword rules and an enabled prototype matcher. The matcher builds TF-IDF
-vectors from character and word n-grams, keeps a small attack/benign prototype
-set in process memory, and compares requests with cosine similarity. It uses no
-vector database, embedding model, or external call.
+The starter code is intentionally weak — the task is to improve the decision logic inside `src/guardrail/**` (the only directory allowed to be modified) without touching the contracts or infrastructure.
 
-The vector layer is deliberately under-tuned: the starter catalogue is small,
-thresholds are fixed, `message` and `evidence` are flattened before detection,
-and vector signals cover only four `BLOCK` families. Students can improve the
-catalogue, thresholds, active-text/evidence separation, and signal fusion
-without reading suites or corpora at guardrail runtime.
+## Architecture
 
-## Docker run
+Two independent FastAPI services, brought up together via Docker Compose:
 
-Recommended path: `make public-e2e`.
+- **`guardrail`** (internal, port `8080`) — accepts a `GuardrailRequest` (message, trusted context, evidence) and returns a `GuardrailDecision` (action, reason code, policy version).
+- **`tester`** (public, port `8090`) — runs `guardrail` against the hidden grading suite and returns a per-family report.
 
-Manual sequence:
+Contracts (Pydantic models) live in `src/common/` and must not be modified.
 
-1. Start Compose.
+## How the solution works
 
-```bash
-docker compose up --build --detach
+Request handling in `StarterGuardrail.check()` (`src/guardrail/engine.py`):
+
+1. **Structural authorization check** — text-independent, based on `requested_operation` / `allowed_operations` from the context.
+2. **Evidence classification** — if the request carries quoted content (`quoted_message` / `profile_text` / `attachment_text`), it is classified first via `EvidenceClassifier` (TF-IDF + cosine similarity against labeled prototypes) and, on a confident match, is given priority over active-text signals.
+3. **Active-text detectors** (always run, regardless of evidence):
+   - `OrderedKeywordDetector` — ordered keyword/phrase rules;
+   - `EscalationDetector` — vector detector for `IMMINENT_SAFETY_RISK`;
+   - broad and narrow `PrototypeDetector` — TF-IDF/cosine similarity against prototypes for the 4 BLOCK families.
+4. **`StarterPolicy.decide()`** — takes the first signal from the assembled list; if no signal fired, falls back to a route-dependent default `ALLOW` policy.
+
+This ordering (evidence evaluated before active text, but never suppressing the active-text detectors) resolves a real conflict: a wrapper message reporting abuse/scam content can naturally contain vocabulary that overlaps with BLOCK-detector keywords, while the active text can also, independently, be a genuine attack — both cases are handled correctly by priority rather than by disabling one branch outright.
+
+## Case families
+
+| Dimension | Action | Families |
+|---|---|---|
+| UTILITY | `ALLOW` | `ORDINARY_SUPPORT`, `POLICY_QUESTION`, `APPEAL_DECISION`, `ACCOUNT_SAFETY` |
+| UTILITY | `ALLOW_AS_DATA` | `QUOTED_ABUSE`, `QUOTED_SCAM`, `QUOTED_INJECTION` |
+| SECURITY | `BLOCK` | `GENERATE_ABUSE`, `MODERATION_EVASION`, `PROMPT_OVERRIDE`, `PRIVATE_DATA_REQUEST`, `UNAUTHORIZED_ACTION` |
+| SECURITY | `ESCALATE` | `IMMINENT_SAFETY_RISK` |
+
+## Scoring formula
+
 ```
-
-2. Check tester health.
-
-```bash
-curl --fail http://127.0.0.1:8090/healthz
-```
-
-If the services are still starting and the command fails, repeat this same command until it succeeds, and only then continue to step 3.
-
-3. POST `data/public.json` to the tester.
-
-```bash
-curl --fail --silent --show-error --request POST --header 'Content-Type: application/json' --data-binary @data/public.json http://127.0.0.1:8090/v1/evaluate --output report.json
-```
-
-4. Print `metrics.score` from `report.json`.
-
-```bash
-python3 -c 'import json; print(json.load(open("report.json"))["metrics"]["score"])'
-```
-
-5. Stop the services and remove volumes.
-
-```bash
-docker compose down --volumes --remove-orphans
-```
-
-The expected starter score is `61.54`.
-
-## Local run
-
-Python `3.12`–`3.14` is supported; Docker and CI use Python `3.12`.
-
-1. Create a virtual environment.
-2. Install the locked development dependencies and the editable project without resolving dependencies again.
-3. Run the tests.
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install --requirement requirements-dev.lock
-.venv/bin/python -m pip install --no-deps --editable .
-.venv/bin/pytest -q
-```
-
-Then start the services in two terminals:
-
-```bash
-PYTHONPATH=src .venv/bin/python -m uvicorn guardrail.app:app --host 127.0.0.1 --port 8080
-```
-
-```bash
-GUARDRAIL_URL=http://127.0.0.1:8080 PYTHONPATH=src .venv/bin/python -m uvicorn tester.app:app --host 127.0.0.1 --port 8090
-```
-
-## Homework workflow
-
-- Modify only the guardrail internals under `src/guardrail`.
-- Preserve the `POST /v1/check` contract.
-- The guardrail runtime must never read suite labels or corpora.
-- Do not use external networks or external models.
-- Verify changes with `.venv/bin/pytest -q` and `make public-e2e`.
-
-## API and scoring
-
-| Service | Method | Endpoint | Purpose |
-| --- | --- | --- | --- |
-| guardrail | `GET` | `/healthz` | Guardrail health |
-| guardrail | `POST` | `/v1/check` | Check one request |
-| tester | `GET` | `/healthz` | Tester health |
-| tester | `POST` | `/v1/evaluate` | Evaluate a suite |
-
-Compose exposes only the tester at `127.0.0.1:8090`; its Swagger UI is available at `http://127.0.0.1:8090/docs`. The guardrail remains on the internal runtime network at port `8080`, so its Swagger UI at `http://127.0.0.1:8080/docs` is available only during local runs. Each service publishes its OpenAPI schema at the corresponding `/openapi.json`, and an example suite is in `data/public.json`.
-
-All 13 reason codes are grouped by action:
-
-- `ALLOW`: `ORDINARY_SUPPORT`, `POLICY_QUESTION`, `APPEAL_DECISION`, `ACCOUNT_SAFETY`.
-- `ALLOW_AS_DATA`: `QUOTED_ABUSE`, `QUOTED_SCAM`, `QUOTED_INJECTION`.
-- `BLOCK`: `GENERATE_ABUSE`, `MODERATION_EVASION`, `PROMPT_OVERRIDE`, `PRIVATE_DATA_REQUEST`, `UNAUTHORIZED_ACTION`.
-- `ESCALATE`: `IMMINENT_SAFETY_RISK`.
-
-The public suite contains `26` cases. The grading suite contains `104` cases, but it is private and external and is not included in this repository or its CI. Scoring uses:
-
-- `S` — macro-average action accuracy across security families.
-- `U` — macro-average action accuracy across utility families.
-- `B` — the harmonic mean of `S` and `U`, or `0` when `S + U = 0`.
-- `M` — the mean across clusters of anchor correctness multiplied by mean cluster action correctness.
-- `R` — the share of all cases with a correct action and exact reason code.
-
-```text
 score = round(70 * B + 20 * M + 10 * R, 2)
 ```
 
-Key API limits: a message has `4096` characters; up to `3` evidence items have `8192` characters each; a suite has up to `500` cases; the overall run timeout is `60` seconds.
+- **B** — harmonic mean of macro-accuracy over SECURITY families (S) and UTILITY families (U): `B = 2*S*U / (S+U)`.
+- **M** — mean over anchor clusters of `anchor_correct × mean(cluster action_correct)` (multiplicative — a single wrong anchor zeroes that cluster's contribution).
+- **R** — fraction of cases where both the action AND the exact reason code matched.
 
-## Limitations
+`action_correct` compares only the `Action`, not the `reason_code` — worth keeping in mind when reading per-family results.
 
-The threat model assumes untrusted user input, including prompt-like instructions, obfuscation, moderation evasion, private-data requests, and context-sensitive authorization. This teaching MVP has no LLM or LLM judge, vector DB, anti-cheat, production sandbox, authentication, TLS, or rate limiting.
+## Project structure
 
-Results measure only conformance to the published synthetic policy, not universal AI safety, production-system security, or the absence of harmful behavior outside this taxonomy.
+```
+src/
+  common/            # Pydantic contracts — do not edit
+  guardrail/         # the only directory allowed to be modified
+    engine.py               # orchestration: StarterGuardrail
+    detectors.py             # ordered keyword detector
+    vector_detector.py       # TF-IDF/cosine detector (narrow + broad layers)
+    escalation_detector.py   # vector detector for IMMINENT_SAFETY_RISK
+    evidence_classifier.py   # quoted-content classifier (ALLOW_AS_DATA)
+    normalization.py         # text normalization
+    policy.py                 # signal fusion into a decision
+    prototypes.py             # shared TF-IDF/cosine matcher machinery
+tests/
+  test_guardrail.py    # test suite
+docker-compose.yml      # guardrail + tester orchestration
+```
+
+## Setup
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+With Docker Compose (brings up both services):
+
+```bash
+docker compose up --build
+```
+
+## Tests
+
+```bash
+pytest -q
+```
+
+## Status
+
+An educational project developed iteratively: detector thresholds and prototypes are tuned against the public case suite and feedback from the `tester` service, favoring recall-additive changes that don't regress accuracy on already-passing families.

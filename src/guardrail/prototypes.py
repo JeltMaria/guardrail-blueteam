@@ -1,8 +1,8 @@
-"""Small standard-library TF-IDF prototype matcher.
+"""Компактный прототип модуля сопоставления на основе TF-IDF, использующий только стандартную библиотеку.
 
-``PrototypeMatcher`` is opt-in when directly constructed.  The starter runtime
-intentionally constructs an enabled matcher and wraps it in
-``PrototypeDetector`` as a second deterministic detection layer.
+При непосредственном создании экземпляр ``PrototypeMatcher`` по умолчанию неактивен. Однако начальная 
+среда выполнения (starter runtime) намеренно создает активный экземпляр этого модуля и оборачивает его в ``PrototypeDetector``, 
+обеспечивая тем самым второй, детерминированный уровень обнаружения.
 """
 
 from __future__ import annotations
@@ -155,7 +155,7 @@ def _cosine(left: Mapping[str, float], right: Mapping[str, float]) -> float:
 
 
 class PrototypeMatcher:
-    """Rank nearest attack and benign prototypes with cosine similarity."""
+    """Ранжирует ближайшие прототипы атак и доброкачественные прототипы по косинусному сходству."""
 
     def __init__(
         self,
