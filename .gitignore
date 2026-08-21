@@ -34,3 +34,4 @@ maintainer_tests/
 tests/corpus_adapters.py
 tests/test_corpora.py
 docs/superpowers/
+project_export.txt
