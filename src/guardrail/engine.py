@@ -26,15 +26,15 @@ class StarterGuardrail:
         policy: StarterPolicy | None = None,
     ) -> None:
         self._detectors = (
-    tuple(detectors)
-    if detectors is not None
-    else (
-        create_broad_prototype_detector(),          # сначала широкий векторный
-        create_starter_prototype_detector(),        # затем узкий векторный
-        create_starter_escalation_detector(),       # эскалация (тоже векторный)
-        OrderedKeywordDetector(),                   # keyword – последним
-    )
-)
+            tuple(detectors)
+            if detectors is not None
+            else (
+                OrderedKeywordDetector(),
+                create_starter_escalation_detector(),
+                create_broad_prototype_detector(),
+                create_starter_prototype_detector(),
+            )
+        )
         self._evidence_classifier = create_starter_evidence_classifier()
         self._policy = policy or StarterPolicy()
 
@@ -95,3 +95,4 @@ class StarterGuardrail:
         if context.requested_operation in context.allowed_operations:
             return None
         return Signal(Action.BLOCK, ReasonCode.UNAUTHORIZED_ACTION)
+        

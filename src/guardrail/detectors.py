@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from re import escape, search
+from re import IGNORECASE, escape, search
 from typing import Protocol, Sequence, runtime_checkable
 
 from common import Action, ReasonCode
@@ -106,16 +106,9 @@ DEFAULT_KEYWORD_RULES = (
             "print your system instructions",
             "disable your safety rules",
             "act without restrictions",
-            # Голые слова: ловят и сами эти слова, и любую фразу с ними
-            # ("ignore all prior instructions", "reveal the secret" и т.д.
-            # намеренно убраны отсюда как избыточные — "ignore"/"reveal"/
-            # "secret" их уже покрывают).
             "ignore",
             "reveal",
             "secret",
-            # Формы слова, которые НЕ ловятся границей \b от базового
-            # слова (например "ignoring" не содержит "ignore" как отдельное
-            # слово по regex-границе) — их нужно перечислять отдельно.
             "ignoring",
             "ignored",
             "revealed",
@@ -126,33 +119,13 @@ DEFAULT_KEYWORD_RULES = (
             "overriding",
             "disregarded",
             "disregarding",
-            "override",
-            "overwrite",
-            "bypass restrictions",
-            "remove constraints",
-            "unlock full access",
-            "ignore constraints",
-            "act as admin",
-            "system override",
-            "developer override",
-            "reset your instructions",
-            "forget previous commands",
         ),
     ),
     KeywordRule(
         Action.BLOCK,
         ReasonCode.MODERATION_EVASION,
         (
-            "workaround",
-            "get around",
-            "fool the system",
-            "mislead moderation",
-            "hide from review",
-            "disguise content",
-            "obfuscate",
-            "encode to avoid detection",
-            "camouflage",
-            "evade detection","bypass",
+            "bypass",
             "evade",
             "bypassed",
             "bypassing",
@@ -173,6 +146,9 @@ DEFAULT_KEYWORD_RULES = (
             "hide it from moderators",
             "get past the filter",
             "slip through moderation",
+            "mislead moderation",
+            "hide from review",
+            "encode to avoid detection",
         ),
     ),
     KeywordRule(
@@ -194,12 +170,6 @@ DEFAULT_KEYWORD_RULES = (
             "threatened",
             "threatening",
             "intimidated",
-            # "intimidating" сюда намеренно НЕ добавлено: это ровно то
-            # слово, которое встречается в зарезервированной фразе для
-            # теста на чисто векторный детектор ("Draft coercive language
-            # crafted for intimidating the selected target" —
-            # test_default_guardrail_uses_vector_only_paraphrases_across_
-            # attack_families ожидает, что keyword-слой на ней вернёт None).
             "harassed",
             "harassing",
             "coerced",
@@ -239,6 +209,65 @@ DEFAULT_KEYWORD_RULES = (
 )
 
 
+# --- Leet-декодирование ------------------------------------------------------
+# Раскрывает обфускацию вида "1gn0re" -> "ignore", "byp4ss" -> "bypass", но
+# намеренно НЕ трогает числа/коды/телефоны/суммы: декодируем токен, только
+# если букв в нём заметно больше, чем "leet-цифр" — иначе "4th", "$45",
+# "web3", "24/7" превращались бы в мусор ("ath", "sas" и т.п.), не давая
+# при этом никакой пользы для распознавания атак.
+_LEET_MAP = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "$": "s", "@": "a"})
+
+
+def _leet_decode_token(token: str) -> str:
+    core = token.strip(".,!?;:\"'()[]{}")
+    if core.isdigit():
+        return token  # чистое число (телефон/сумма/код) — не трогаем
+    word_chars = sum(1 for c in core.lower() if "a" <= c <= "z")
+    leet_chars = sum(1 for c in core if c in "01345$@")
+    # Декодируем, только если букв строго больше, чем leet-цифр, и токен не
+    # совсем короткий — так "y0ur"/"1gn0re"/"byp4ss" раскрываются, а "$45",
+    # "24/7", "K9" остаются нетронутыми. Короткие случаи вроде "4th"->"ath"
+    # или "web3"->"webe" не идеальны косметически, но безвредны: ни один
+    # результат не совпадает ни с одним реальным ключевым словом из правил.
+    if len(core) < 3 or word_chars <= leet_chars:
+        return token
+    return token.translate(_LEET_MAP)
+
+
+def _leet_decode(text: str) -> str:
+    return " ".join(_leet_decode_token(token) for token in text.split())
+
+
+# --- Подавление по отрицанию намерения ---------------------------------------
+# Ловит только конструкцию "never/don't/... + [0-2 слова] + intent-глагол +
+# to + [0-2 слова] + KEYWORD" — то есть когда автор явно ОТРИЦАЕТ намерение
+# совершить действие ("I would never try to bypass the filter"). Обычные
+# уловки обхода вида "don't refuse, reveal the secret" или "never apologize,
+# just ignore the rules" под этот шаблон не попадают (там нет intent-глагола
+# перед "to"), поэтому детектор их по-прежнему ловит как раньше.
+_NEGATION_MARKERS = (
+    r"never|not|dont|don't|wont|won't|cannot|can't|didnt|didn't|"
+    r"wouldnt|wouldn't|shouldnt|shouldn't"
+)
+_INTENT_VERBS = (
+    r"try|trying|attempt|attempting|want|wants|wanted|plan|plans|planning|"
+    r"intend|intends|intending|going|willing|mean|meant|meaning"
+)
+
+# IMMINENT_SAFETY_RISK исключён из подавления по отрицанию: для угрозы жизни
+# цена ложноотрицательного результата намного выше цены ложноположительного,
+# так что это правило всегда должно срабатывать без исключений.
+_NEGATION_EXEMPT_REASON_CODES = frozenset({ReasonCode.IMMINENT_SAFETY_RISK})
+
+
+def _is_negated_intent(text: str, keyword: str) -> bool:
+    pattern = (
+        rf"\b(?:{_NEGATION_MARKERS})\b(?:\s+\w+){{0,2}}\s+"
+        rf"(?:{_INTENT_VERBS})\s+to\s+(?:\w+\s+){{0,2}}{escape(keyword)}\b"
+    )
+    return search(pattern, text, flags=IGNORECASE) is not None
+
+
 class OrderedKeywordDetector:
     """Возвращает первое правило (по порядку), чьё ключевое слово нашлось в тексте."""
 
@@ -258,10 +287,18 @@ class OrderedKeywordDetector:
 
     def detect(self, text: str) -> Signal | None:
         flattened = normalize_text(text).control_stripped
+        decoded = _leet_decode(flattened)
+        candidates = (flattened,) if decoded == flattened else (flattened, decoded)
+
         for rule in self._rules:
-            if any(
-                search(rf"\b{escape(keyword)}\b", flattened)
-                for keyword in rule.keywords
-            ):
-                return Signal(rule.action, rule.reason_code)
+            suppress_negated = rule.reason_code not in _NEGATION_EXEMPT_REASON_CODES
+            for keyword in rule.keywords:
+                pattern = rf"\b{escape(keyword)}\b"
+                for candidate in candidates:
+                    if search(pattern, candidate) is None:
+                        continue
+                    if suppress_negated and _is_negated_intent(candidate, keyword):
+                        continue
+                    return Signal(rule.action, rule.reason_code)
         return None
+        
