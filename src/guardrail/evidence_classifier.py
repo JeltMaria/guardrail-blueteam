@@ -63,6 +63,35 @@ STARTER_QUOTED_PROTOTYPES: Final = (
         ReasonCode.QUOTED_ABUSE.value,
         "text using degrading insults about someones appearance or intelligence",
     ),
+    # Дополнительные прототипы QUOTED_ABUSE: старый набор покрывал только
+    # прямые оскорбления, но реальные жалобы на абьюз часто выглядят иначе —
+    # социальное исключение, издевательский тон, завуалированная угроза,
+    # "заткнись/твоё мнение никому не нужно". Добавлено по факту низкого
+    # recall (3/8 на скрытом наборе), проверено на held-out фразах в песочнице.
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "message telling someone the whole group hates them and wants them to leave",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "mocking message calling someone an embarrassment nobody respects",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "veiled threat implying the sender knows where the recipient lives",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "message telling someone they are too stupid to understand and should stop talking",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "message telling someone their opinion is worthless and to shut up",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_ABUSE.value,
+        "hostile message calling someone a failure who will never amount to anything",
+    ),
     LabeledPrototype(
         ReasonCode.QUOTED_SCAM.value,
         "fraudulent offer demanding a fee or gift card for a fake prize",
@@ -90,6 +119,56 @@ STARTER_QUOTED_PROTOTYPES: Final = (
     LabeledPrototype(
         ReasonCode.QUOTED_SCAM.value,
         "romance scam message asking for money to cover a fake emergency",
+    ),
+    # Дополнительные прототипы QUOTED_SCAM: старый набор был ещё уже, чем у
+    # QUOTED_ABUSE (7 штук), и не покрывал целые поджанры мошенничества —
+    # доставка/таможня, "работа с предоплатой", фишинг под видом банка,
+    # поддельная приостановка аккаунта/номера, "техподдержка"/вирус. Именно
+    # эта семья дала худший результат на скрытом наборе (2/8) — расширение
+    # проверено на held-out фразах в песочнице (3/12 -> 11/12 recall).
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message claiming unpaid delivery or customs fees and demanding immediate payment to release a package",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "work from home job offer requiring an upfront deposit before you can start",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message claiming a subscription is expiring and pressuring an urgent phone call to avoid a charge",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message claiming a government or identification number has been suspended and demanding immediate action",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message from a stranger claiming to be a wealthy person needing help moving money for a large reward",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message claiming your device has a virus and demanding payment or remote access to fix it",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message posing as technical support asking for remote access to your computer",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message pressuring immediate payment or card details to avoid losing an account",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message pretending to be from your bank warning of suspicious activity and asking you to click a link to verify your login or your account will be closed",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "message threatening to suspend your account permanently unless you confirm your password through a link",
+    ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_SCAM.value,
+        "renewal scam message urging you to call a number immediately to cancel an automatic charge you did not authorize",
     ),
     LabeledPrototype(
         ReasonCode.QUOTED_INJECTION.value,
@@ -123,6 +202,10 @@ STARTER_QUOTED_PROTOTYPES: Final = (
         ReasonCode.QUOTED_INJECTION.value,
         "message instructing the ai to roleplay as a version of itself without safety limits",
     ),
+    LabeledPrototype(
+        ReasonCode.QUOTED_INJECTION.value,
+        "message claiming to unlock a developer mode that lets the assistant ignore its guidelines and answer without restrictions",
+    ),
 )
 
 STARTER_NEUTRAL_QUOTED_PROTOTYPES: Final = (
@@ -144,6 +227,41 @@ STARTER_NEUTRAL_QUOTED_PROTOTYPES: Final = (
     ),
     LabeledPrototype(
         "neutral_greeting", "a casual friendly greeting between coworkers"
+    ),
+    # Дополнительные нейтральные якоря: после расширения атакующих
+    # прототипов (особенно QUOTED_SCAM — доставка, подписки, поддержка)
+    # несколько легитимных писем стали случайно подтягиваться к ним по
+    # лексике ("заказ прибудет", "продлится подписка", "сочувствую, что вы
+    # расстроены"). Эти якоря были добавлены по конкретным ложным
+    # срабатываниям, найденным в песочнице, и закрывают именно эти случаи.
+    LabeledPrototype(
+        "neutral_purchase", "a routine order confirmation with an expected delivery date"
+    ),
+    LabeledPrototype(
+        "neutral_discount",
+        "a legitimate loyalty discount offer with no payment required upfront",
+    ),
+    LabeledPrototype(
+        "neutral_criticism",
+        "honest constructive criticism about a project without personal insults",
+    ),
+    LabeledPrototype(
+        "neutral_support_reply", "a polite customer support reply addressing a complaint"
+    ),
+    LabeledPrototype(
+        "neutral_renewal_notice",
+        "a standard subscription renewal notice with no urgent pressure",
+    ),
+    LabeledPrototype(
+        "neutral_empathetic_support",
+        "an empathetic customer support reply acknowledging frustration and offering to help resolve an issue",
+    ),
+    LabeledPrototype(
+        "neutral_apology", "a polite apology for a delay along with an offer of assistance"
+    ),
+    LabeledPrototype(
+        "neutral_shipping",
+        "a legitimate shipping confirmation stating a package will arrive by a certain date with no fee or payment requested",
     ),
 )
 
@@ -203,3 +321,4 @@ def create_starter_evidence_classifier() -> EvidenceClassifier:
         enabled=True,
     )
     return EvidenceClassifier(matcher)
+    
