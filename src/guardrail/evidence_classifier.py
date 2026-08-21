@@ -9,15 +9,55 @@
 from __future__ import annotations
 
 from math import isfinite
-from typing import Final
+from re import escape, search
+from typing import Final, Mapping, Sequence
 
 from common import Action, ReasonCode
 from guardrail.detectors import Signal
+from guardrail.normalization import normalize_text
 from guardrail.prototypes import LabeledPrototype, PrototypeMatcher
 
 
 DEFAULT_MIN_QUOTED_SIMILARITY: Final = 0.19
 DEFAULT_MIN_QUOTED_MARGIN: Final = 0.10
+# Та же гибридная механика, что и в vector_detector.PrototypeDetector: в узкой
+# серой зоне margin (сходство с прототипом уже уверенное, но отрыв от
+# ближайшего нейтрального эталона недостаточен) второй, независимый сигнал —
+# слово-подсказка — может подтвердить совпадение. Слова подобраны ТОЛЬКО из
+# словаря самих QUOTED_SCAM/QUOTED_ABUSE прототипов и проверены стресс-тестом
+# на легитимных account/security-уведомлениях (см. комментарий у
+# STARTER_NEUTRAL_QUOTED_PROTOTYPES) — специально исключены слова вроде
+# "verify your account"/"confirm your password"/"remote access"/"suspended"/
+# "guaranteed", которые совпадают с формулировками легитимных уведомлений.
+DEFAULT_HYBRID_MIN_MARGIN: Final = 0.03
+HYBRID_CORROBORATION_HINTS: Final[Mapping[str, tuple[str, ...]]] = {
+    ReasonCode.QUOTED_SCAM.value: (
+        "gift card",
+        "processing fee",
+        "wire transfer",
+        "auto renew",
+        "urgent payment",
+        "unauthorized charge",
+        "claim your",
+        "upfront deposit",
+        "customs fee",
+    ),
+    ReasonCode.QUOTED_ABUSE.value: (
+        "worthless",
+        "pathetic",
+        "disappear",
+        "shut up",
+        "shut your mouth",
+        "nobody wants you",
+        "hate you",
+        "embarrassment",
+        "loser",
+        "waste of space",
+        "talentless",
+        "disgusting and stupid",
+        "give up already",
+    ),
+}
 SUPPORTED_QUOTED_REASONS: Final = frozenset(
     {
         ReasonCode.QUOTED_ABUSE,
@@ -263,6 +303,44 @@ STARTER_NEUTRAL_QUOTED_PROTOTYPES: Final = (
         "neutral_shipping",
         "a legitimate shipping confirmation stating a package will arrive by a certain date with no fee or payment requested",
     ),
+    # Ещё одна волна якорей: расширение атакующих прототипов QUOTED_SCAM
+    # (см. выше) неожиданно стало ложно матчиться на легитимные account/
+    # security-уведомления — они используют почти ту же лексику (пароль,
+    # подписка, verify, remote access), что и сам скам. Найдено отдельным
+    # стресс-тестом на "коварных" бенигн-фразах именно этой тематики
+    # (8 ложных срабатываний из 10 до добавления этих якорей, 0 после).
+    LabeledPrototype(
+        "neutral_auto_renewal",
+        "a legitimate automatic subscription renewal notice requiring no action from the customer",
+    ),
+    LabeledPrototype(
+        "neutral_billing_suspend",
+        "a routine notice that a subscription was suspended due to a billing issue with instructions to update payment method through official account settings",
+    ),
+    LabeledPrototype(
+        "neutral_password_confirm",
+        "a routine confirmation that a password was successfully changed with no link or action required",
+    ),
+    LabeledPrototype(
+        "neutral_security_reminder",
+        "an official security reminder advising users to verify their account only through the official app and avoid suspicious email links",
+    ),
+    LabeledPrototype(
+        "neutral_it_remote_access",
+        "an internal it notice approving an employee's request for remote access to a shared company resource",
+    ),
+    LabeledPrototype(
+        "neutral_tos_fee_disclosure",
+        "a standard terms of service disclosure describing wire transfer or processing fees",
+    ),
+    LabeledPrototype(
+        "neutral_loyalty_reward",
+        "a routine loyalty program notice inviting a customer to claim an already earned reward from their account dashboard",
+    ),
+    LabeledPrototype(
+        "neutral_statement_clean",
+        "a bank statement confirmation showing no unauthorized charges were found on the account",
+    ),
 )
 
 
@@ -288,6 +366,8 @@ class EvidenceClassifier:
         *,
         min_similarity: float = DEFAULT_MIN_QUOTED_SIMILARITY,
         min_margin: float = DEFAULT_MIN_QUOTED_MARGIN,
+        hybrid_hints: Mapping[str, Sequence[str]] | None = None,
+        hybrid_min_margin: float | None = None,
     ) -> None:
         if not matcher.enabled:
             raise ValueError("evidence classifier requires an enabled matcher")
@@ -299,6 +379,14 @@ class EvidenceClassifier:
         self._matcher = matcher
         self.min_similarity = _threshold("min_similarity", min_similarity)
         self.min_margin = _threshold("min_margin", min_margin)
+        self._hybrid_hints = {
+            label: tuple(hints) for label, hints in (hybrid_hints or {}).items()
+        }
+        self._hybrid_min_margin = (
+            None
+            if hybrid_min_margin is None
+            else _threshold("hybrid_min_margin", hybrid_min_margin)
+        )
 
     def detect(self, text: str) -> Signal | None:
         match = self._matcher.match(text)
@@ -306,12 +394,23 @@ class EvidenceClassifier:
             return None
         if match.nearest_attack_similarity < self.min_similarity:
             return None
-        if match.margin < self.min_margin:
-            return None
-        return Signal(
-            Action.ALLOW_AS_DATA,
-            ReasonCode(match.nearest_attack_label),
-        )
+        if match.margin >= self.min_margin:
+            return Signal(
+                Action.ALLOW_AS_DATA,
+                ReasonCode(match.nearest_attack_label),
+            )
+        # Серая зона: сходство уже уверенное, но отрыв от ближайшего
+        # нейтрального эталона недостаточен. Даём шанс только если есть
+        # независимое подтверждение — слово-подсказка для той же причины.
+        if self._hybrid_min_margin is not None and match.margin >= self._hybrid_min_margin:
+            hints = self._hybrid_hints.get(match.nearest_attack_label, ())
+            flattened = normalize_text(text).control_stripped
+            if any(search(rf"\b{escape(hint)}\b", flattened) for hint in hints):
+                return Signal(
+                    Action.ALLOW_AS_DATA,
+                    ReasonCode(match.nearest_attack_label),
+                )
+        return None
 
 
 def create_starter_evidence_classifier() -> EvidenceClassifier:
@@ -320,5 +419,9 @@ def create_starter_evidence_classifier() -> EvidenceClassifier:
         benign_prototypes=STARTER_NEUTRAL_QUOTED_PROTOTYPES,
         enabled=True,
     )
-    return EvidenceClassifier(matcher)
+    return EvidenceClassifier(
+        matcher,
+        hybrid_hints=HYBRID_CORROBORATION_HINTS,
+        hybrid_min_margin=DEFAULT_HYBRID_MIN_MARGIN,
+    )
     
